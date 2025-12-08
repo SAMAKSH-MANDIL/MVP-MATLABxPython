@@ -16,7 +16,7 @@
 from fastmcp import FastMCP
 import matlab.engine
 import matlab
-from typing import List
+from typing import List, Optional
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -613,6 +613,40 @@ ALLOWED_FILES: set[str] = {
     "Assets/Vehicles/SemiTruck_Trailer04.fbx_rrx",
     "Assets/Vehicles/Suv.fbx_rrx",
     "Assets/Vehicles/UtilityTruck.fbx_rrx",
+    
+    #Auto-rickshaw
+    "Assets/ASSETS_LIBRARY/Auto-rickshaw/source/Auto.fbx_rrx",
+    "Assets/ASSETS_LIBRARY/Auto-rickshaw/source/Auto.fbx.rrmeta_rrx",
+
+    #Concrete-pipe
+    "Assets/ASSETS_LIBRARY/Concrete-pipe/source/concrete pipe.fbx_rrx",
+
+    #Cow
+    "Assets/ASSETS_LIBRARY/Cow/FLECKVIEH Cow.glb_rrx",
+    
+    #Food-stall
+    "Assets/ASSETS_LIBRARY/Food-stall/source/Food Stall 6.glb_rrx",
+    
+    #Petrol-pump
+    "Assets/ASSETS_LIBRARY/Petrol-pump/source/stacja.fbx_rrx",
+
+    #Phothole
+    "Assets/ASSETS_LIBRARY/Phothole/mesh.obj_rrx",
+    "Assets/ASSETS_LIBRARY/Phothole/scaniverse-20210919-182926.obj_rrx",
+    "Assets/ASSETS_LIBRARY/Phothole/textured_mesh.glb_rrx",
+
+    #Police-Barricade
+    "Assets/ASSETS_LIBRARY/Police-Barricade/PlasticJerseyBarricade.fbx_rrx",
+    
+    #telha
+    "Assets/ASSETS_LIBRARY/telha/thela.fbx_rrx",
+
+    #Truck
+    "Assets/ASSETS_LIBRARY/Truck/uploads-files-2800745-DumpTruck.fbx_rrx",
+
+
+
+
 }
 
 # ---------------------------------------------------------------------------
@@ -708,12 +742,13 @@ def get_roadrunner_asset(path: str) -> bytes:
     return full_path.read_bytes()
 
 
-@app.resource("rr://assets/list")
-def list_roadrunner_assets() -> list[str]:
+@app.tool()
+def list_roadrunner_assets_tool() -> list[str]:
     """
-    Return the list of all whitelisted RoadRunner asset paths.
+    Return list of allowed RoadRunner asset paths (same as resource rr://assets/list)
     """
     return sorted(ALLOWED_FILES)
+
 
 # ---------------------------------------------------------------------------
 # TOOL 1: generateRoadsHdMap
@@ -912,46 +947,46 @@ def import_osm_to_roadrunner(
 # TOOL 4: addActorOnLane
 # ---------------------------------------------------------------------------
 
-@app.tool()
-def add_actor_on_lane(
-    rr_proj: str,
-    scene_name: str,
-    scenario_name: str,
-) -> str:
-    """
-    Wraps MATLAB addActorOnLane.m
+# @app.tool()
+# def add_actor_on_lane(
+#     rr_proj: str,
+#     scene_name: str,
+#     scenario_name: str,
+# ) -> str:
+#     """
+#     Wraps MATLAB addActorOnLane.m
 
-    Uses the latest RRHD in your stack, picks a forward driving lane,
-    spawns a vehicle on that lane, builds a route and simulates.
+#     Uses the latest RRHD in your stack, picks a forward driving lane,
+#     spawns a vehicle on that lane, builds a route and simulates.
 
-    Parameters
-    ----------
-    rr_proj : str
-        RoadRunner project folder.
-    scene_name : str
-        Scene (.rrscene) to open / use.
-    scenario_name : str
-        Scenario (.rrscenario) filename to save & simulate.
+#     Parameters
+#     ----------
+#     rr_proj : str
+#         RoadRunner project folder.
+#     scene_name : str
+#         Scene (.rrscene) to open / use.
+#     scenario_name : str
+#         Scenario (.rrscenario) filename to save & simulate.
 
-    Returns
-    -------
-    str
-        Status message.
-    """
-    eng = get_matlab_engine()
-    rrApp = get_rr_app(eng, rr_proj)
+#     Returns
+#     -------
+#     str
+#         Status message.
+#     """
+#     eng = get_matlab_engine()
+#     rrApp = get_rr_app(eng, rr_proj)
 
-    eng.eval("disp('>>> FastMCP: addActorOnLane called');", nargout=0)
+#     eng.eval("disp('>>> FastMCP: addActorOnLane called');", nargout=0)
 
-    eng.addActorOnLane(
-        rrApp,
-        rr_proj,
-        scene_name,
-        scenario_name,
-        nargout=0,
-    )
+#     eng.addActorOnLane(
+#         rrApp,
+#         rr_proj,
+#         scene_name,
+#         scenario_name,
+#         nargout=0,
+#     )
 
-    return f"OK: addActorOnLane finished. Scenario saved as '{scenario_name}'."
+#     return f"OK: addActorOnLane finished. Scenario saved as '{scenario_name}'."
 
 # ---------------------------------------------------------------------------
 # TOOL 5: runVehicleOnLatestRrhd
@@ -1045,6 +1080,90 @@ def undo_last_scene(
     )
 
     return f"OK: undoLastScene finished. Scene rebuilt as '{scene_name}'."
+
+
+
+# ---------------------------------------------------------------------------
+# TOOL 7: spawnVehiclesOnLane
+# ---------------------------------------------------------------------------
+
+@app.tool()
+def spawn_vehicles_on_lane(
+    rr_proj: str,
+    scene_name: str,
+    scenario_name: str,
+    num_vehicles: int = 1,
+    spawn_positions: Optional[List[List[float]]] = None,
+) -> str:
+    """
+    Wraps MATLAB spawnVehiclesOnLane.m
+
+    - Uses the latest RRHD from the stack.
+    - Picks a forward Driving lane (or first lane if none).
+    - Spawns multiple vehicles.
+    - If spawn_positions is provided:
+        * One vehicle per row [x, y] or [x, y, z] (world coordinates).
+        * If rows < num_vehicles -> remaining vehicles auto-placed on lane.
+        * If rows == num_vehicles -> all from given coordinates.
+        * If rows > num_vehicles -> error.
+    - If spawn_positions is None or empty:
+        * All vehicles are auto-placed along the lane.
+
+    Parameters
+    ----------
+    rr_proj : str
+        RoadRunner project folder.
+    scene_name : str
+        Scene (.rrscene) to open/use.
+    scenario_name : str
+        Scenario (.rrscenario) filename to save & simulate.
+    num_vehicles : int, optional
+        Total number of vehicles to spawn (default = 1).
+    spawn_positions : Optional[List[List[float]]], optional
+        Mx2 or Mx3 list of [x,y] or [x,y,z] world coordinates.
+
+    Returns
+    -------
+    str
+        Status message.
+    """
+    eng = get_matlab_engine()
+    rrApp = get_rr_app(eng, rr_proj)
+
+    eng.eval("disp('>>> FastMCP: spawnVehiclesOnLane called');", nargout=0)
+
+    # Convert spawn_positions to MATLAB double matrix (or empty)
+    if spawn_positions is None or len(spawn_positions) == 0:
+        # Empty double matrix
+        sp_mat = matlab.double([])
+    else:
+        # Validate all rows have same length (2 or 3)
+        row_len = len(spawn_positions[0])
+        if row_len not in (2, 3):
+            raise ValueError("Each spawn_positions row must have length 2 or 3 ([x,y] or [x,y,z]).")
+        for row in spawn_positions:
+            if len(row) != row_len:
+                raise ValueError("All spawn_positions rows must have the same length (2 or 3).")
+
+        sp_mat = matlab.double([[float(v) for v in row] for row in spawn_positions])
+
+    # Call MATLAB function
+    eng.spawnVehiclesOnLane(
+        rrApp,
+        rr_proj,
+        scene_name,
+        scenario_name,
+        float(num_vehicles),
+        sp_mat,
+        nargout=0,
+    )
+
+    return (
+        "OK: spawnVehiclesOnLane finished. "
+        f"Scene='{scene_name}', scenario='{scenario_name}', num_vehicles={num_vehicles}."
+    )
+
+
 
 # ---------------------------------------------------------------------------
 # Entry point
